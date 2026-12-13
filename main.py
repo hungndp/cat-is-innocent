@@ -14,7 +14,7 @@ import math
 import os
 import random
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 S = 2                      # supersample factor
 W = 1024 * S
@@ -60,13 +60,15 @@ def pawprint(base, cx, cy, size, angle, colour):
     sp = layer(size * 2, size * 2)
     d = ImageDraw.Draw(sp)
     c = size
-    d.ellipse([c - size * 0.42, c - size * 0.18,
-               c + size * 0.42, c + size * 0.52], fill=colour + (255,))
-    for dx, dy, r in ((-0.52, -0.34, 0.20), (-0.18, -0.52, 0.22),
-                      (0.18, -0.52, 0.22), (0.52, -0.34, 0.20)):
+    # pad wide and low, toes tucked close against it, so the print
+    # reads as one flattened paw mark, not a cluster of round pellets
+    d.ellipse([c - size * 0.48, c - size * 0.02,
+               c + size * 0.48, c + size * 0.48], fill=colour + (255,))
+    for dx, dy, r in ((-0.48, -0.20, 0.17), (-0.17, -0.32, 0.19),
+                      (0.17, -0.32, 0.19), (0.48, -0.20, 0.17)):
         x, y = c + dx * size, c + dy * size
-        d.ellipse([x - r * size, y - r * size * 1.25,
-                   x + r * size, y + r * size * 1.25],
+        d.ellipse([x - r * size, y - r * size * 1.1,
+                   x + r * size, y + r * size * 1.1],
                   fill=colour + (255,))
     paste_rot(base, sp, cx, cy, angle)
 
@@ -109,23 +111,29 @@ def draw_room(img):
     gd.ellipse([520 * S, 60 * S, 1010 * S, 720 * S], fill=(255, 240, 190, 70))
     img.alpha_composite(glow)
     d = ImageDraw.Draw(img)
-    # a straight, untouched fish picture: set dressing for the bare wall
-    d.rounded_rectangle([84 * S, 104 * S, 392 * S, 356 * S], radius=14 * S,
-                        fill=(246, 238, 220), outline=INK, width=9)
-    d.rounded_rectangle([108 * S, 128 * S, 368 * S, 332 * S], radius=8 * S,
-                        fill=(168, 208, 204))
-    d.ellipse([150 * S, 196 * S, 300 * S, 268 * S], fill=(90, 140, 160),
-              outline=INK, width=6)
-    d.polygon([(296 * S, 232 * S), (344 * S, 198 * S), (344 * S, 266 * S)],
-              fill=(90, 140, 160), outline=INK, width=6)
-    d.ellipse([178 * S, 218 * S, 198 * S, 238 * S], fill=INK)
-    for bx, by in ((322, 168), (344, 146)):
-        d.ellipse([(bx - 11) * S, (by - 11) * S, (bx + 11) * S, (by + 11) * S],
-                  outline=(90, 140, 160), width=5)
+    # wall left blank on purpose: the toppled plant is the one clue,
+    # and nothing else up there may compete with it
     # rug the cat has chosen for its alibi, clear of the soil spill
     d.ellipse([545 * S, 742 * S, 1005 * S, 992 * S], fill=RUG,
               outline=INK, width=8)
     d.ellipse([585 * S, 772 * S, 965 * S, 964 * S], outline=RUG_RING, width=14)
+
+
+def soil_clump(d, cx, cy, r, seed_pts):
+    """One irregular clod of soil: a jagged, lopsided polygon with a
+    paler crumb or two, never a neat round pellet."""
+    pts = [(cx + dx * r, cy + dy * r) for dx, dy in seed_pts]
+    d.polygon([(x * S, y * S) for x, y in pts], fill=SOIL,
+              outline=INK, width=5)
+    # a broken-off crumb beside the main lump, same jagged language
+    crumb = [(cx + r * 1.15 + dx * r * 0.38, cy + r * 0.45 + dy * r * 0.38)
+             for dx, dy in seed_pts[::2]]
+    d.polygon([(x * S, y * S) for x, y in crumb], fill=SOIL_LIGHT,
+              outline=INK, width=4)
+    for fx, fy in seed_pts[1::3]:
+        x, y = (cx + fx * r * 0.55) * S, (cy + fy * r * 0.55) * S
+        d.ellipse([x - 3 * S, y - 2 * S, x + 3 * S, y + 2 * S],
+                  fill=(140, 104, 70))
 
 
 def draw_plant(img, rng):
@@ -162,10 +170,20 @@ def draw_plant(img, rng):
     d.ellipse([118 * S, 648 * S, 196 * S, 932 * S], fill=SOIL)
     # a painted stripe so the pot reads as a pot, not a bucket
     d.line([330 * S, 686 * S, 330 * S, 894 * S], fill=(246, 214, 160), width=16)
-    # stray soil clods flung toward the rug
-    for x, y, r in ((560, 905, 17), (610, 862, 12), (505, 938, 13)):
-        d.ellipse([(x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S],
-                  fill=SOIL, outline=INK, width=5)
+    # stray soil clods flung clear of the spill onto open floor:
+    # jagged, uneven lumps, each a different lopsided shape
+    soil_clump(d, 474, 766, 15,
+               [(-1.0, -0.25), (-0.55, -0.75), (0.05, -0.55),
+                (0.55, -0.85), (1.0, -0.2), (0.75, 0.45),
+                (0.2, 0.7), (-0.45, 0.55), (-0.9, 0.35)])
+    soil_clump(d, 358, 970, 17,
+               [(-0.9, 0.1), (-0.4, -0.7), (0.35, -0.45),
+                (0.95, -0.65), (0.8, 0.3), (0.25, 0.75),
+                (-0.5, 0.6)])
+    soil_clump(d, 262, 976, 13,
+               [(-1.0, -0.45), (-0.3, -0.8), (0.45, -0.6),
+                (1.0, 0.05), (0.55, 0.65), (-0.15, 0.5),
+                (-0.7, 0.7)])
 
 
 def draw_trail(img):
@@ -209,19 +227,58 @@ def draw_cat(img):
         x0 = cx + (side * 62 - 34) * S
         d.rounded_rectangle([x0, 640 * S, x0 + 68 * S, 920 * S],
                             radius=30 * S, fill=CAT, outline=INK, width=9)
-    # paws side by side: the left one is caked in mud, the right spotless
+    # paws side by side: the left one is a dirty ORANGE paw (orange
+    # fur still showing between brown mud patches), the right spotless
     d.ellipse([cx - 112 * S, 892 * S, cx - 6 * S, 952 * S],
-              fill=SOIL, outline=INK, width=9)
+              fill=CAT, outline=INK, width=9)
+    # mud patches smeared over the orange, kept inside the paw shape:
+    # a heavy smear across the toes, lighter dabs behind it
+    mud = layer(120 * S, 72 * S)
+    md = ImageDraw.Draw(mud)
+    for pts, col in (
+            # orange stays the paw's main colour: mud is separate
+            # patches with orange showing between them, heaviest
+            # around the toes where it stepped in the soil
+            ([(14, 52), (24, 42), (38, 46), (36, 60), (20, 63)],
+             SOIL),
+            ([(48, 50), (58, 41), (70, 47), (66, 61), (52, 62)],
+             SOIL_LIGHT),
+            ([(80, 51), (92, 43), (103, 50), (98, 62), (84, 62)],
+             SOIL),
+            ([(17, 27), (28, 19), (37, 26), (31, 35), (20, 34)],
+             SOIL_LIGHT),
+            ([(81, 21), (93, 16), (100, 25), (91, 32), (82, 29)],
+             SOIL),
+            ([(54, 28), (63, 25), (66, 33), (57, 36)],
+             SOIL_LIGHT)):
+        md.polygon([(x * S, y * S) for x, y in pts], fill=col + (255,))
+    # clip the mud to the paw ellipse so nothing spills onto the rug
+    mask = layer(120 * S, 72 * S)
+    ImageDraw.Draw(mask).ellipse([6 * S, 6 * S, 112 * S, 66 * S],
+                                 fill=(255, 255, 255, 255))
+    # multiply, not replace: replacing would make the transparent
+    # parts of the mud layer opaque black inside the paw
+    mud.putalpha(ImageChops.multiply(mud.split()[3], mask.split()[3]))
+    img.alpha_composite(mud, (cx - 118 * S, 886 * S))
+    d = ImageDraw.Draw(img)
+    # paw outline redrawn over the mud, then the clean paw
+    d.ellipse([cx - 112 * S, 892 * S, cx - 6 * S, 952 * S],
+              outline=INK, width=9)
     d.ellipse([cx + 6 * S, 892 * S, cx + 112 * S, 952 * S],
               fill=CAT_CREAM, outline=INK, width=9)
+    # toe lines on BOTH paws, drawn last so the muddy toes stay legible
     for side in (-1, 1):
         for i in (-1, 0, 1):
             x = cx + side * 59 * S + i * 26 * S
-            d.line([x, 902 * S, x, 928 * S], fill=INK, width=6)
-    # mud spatter up the guilty leg
-    for x, y, r in ((-70, 862, 13), (-44, 838, 9), (-84, 820, 8)):
-        d.ellipse([(cx // S + x - r) * S, (y - r) * S,
-                   (cx // S + x + r) * S, (y + r) * S], fill=SOIL)
+            d.line([x, 900 * S, x, 930 * S], fill=INK, width=7)
+    # mud spatter up the guilty leg: irregular smears, not dots
+    for pts in (((-86, 868), (-70, 850), (-54, 858), (-58, 874),
+                 (-76, 878)),
+                ((-52, 842), (-40, 830), (-30, 840), (-38, 850),
+                 (-50, 850)),
+                ((-92, 824), (-82, 814), (-72, 822), (-78, 832),
+                 (-90, 832))):
+        d.polygon([((cx // S + x) * S, y * S) for x, y in pts], fill=SOIL)
 
     # ears, pricked and blameless
     for side in (-1, 1):
